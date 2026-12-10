@@ -108,12 +108,12 @@ def login_qrcode(save: str, terminal: bool):
             await page.wait_for_load_state("load")
             await asyncio.sleep(2)
             
-            # 检查是否已登录
-            if await page.locator(".main-container .user .link-wrapper .channel").count() > 0:
+            # 检查是否已登录（按页面真实状态判断，见 LOGIN_COMPLETE_JS）
+            if await login_action.is_login_complete(page):
                 click.echo("✅ 已经登录")
                 await page.close()
                 return
-            
+
             # 获取二维码
             qrcode_elem = page.locator(".login-container .qrcode-img")
             img_src = await qrcode_elem.get_attribute("src")
@@ -250,12 +250,12 @@ def login_qrcode(save: str, terminal: bool):
             click.echo(f"⏳ 等待扫码登录（超时: {result.timeout}）...")
             click.echo("扫码成功后 cookies 会自动保存")
             
-            # 等待登录完成 - 直接在当前页面检测
+            # 等待登录完成 - 直接在当前页面检测（按页面真实状态判断，
+            # 只看登录元素会误判：扫码回执到达时元素就已出现，但登录还没走完）
             timeout_seconds = 240
-            login_success_selector = ".main-container .user .link-wrapper .channel"
             for i in range(timeout_seconds * 2):  # 每 0.5 秒检查一次
                 await asyncio.sleep(0.5)
-                if await page.locator(login_success_selector).count() > 0:
+                if await login_action.is_login_complete(page):
                     click.echo("✅ 登录成功！正在保存 cookies...")
                     await browser.save_cookies(page)
                     click.echo("✅ cookies 已保存")

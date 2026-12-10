@@ -1,6 +1,5 @@
 """首页推荐列表模块"""
 
-import asyncio
 import json
 from playwright.async_api import Page
 import logging
@@ -11,26 +10,41 @@ from xhs_kit.po.browser import BrowserManager
 from xhs_kit.po.models import Feed, FeedsListResponse
 
 
+# 等待首页推荐数据真正到达的页面条件。__INITIAL_STATE__ 几乎立刻就
+# 存在，但 feed.feeds 的 _value 在慢网络下要十几秒才变成非空数组；
+# 只等 state 出现就读，会读到 undefined/空数组而返回 0 条。
+FEEDS_READY_JS = """() => {
+    const st = window.__INITIAL_STATE__;
+    if (!st || !st.feed) return false;
+    const f = st.feed.feeds;
+    const v = f && (f.value !== undefined ? f.value : f._value);
+    return Array.isArray(v) && v.length > 0;
+}"""
+
+
 class FeedsListAction:
     """获取首页推荐列表"""
-    
+
     XHS_HOME_URL = "https://www.xiaohongshu.com"
-    
+
     def __init__(self, browser: BrowserManager):
         self.browser = browser
-    
+
     async def get_feeds_list(self) -> FeedsListResponse:
         """获取首页推荐列表"""
         page = await self.browser.new_page()
-        
+
         try:
             await page.goto(self.XHS_HOME_URL)
             await page.wait_for_load_state("load")
-            await asyncio.sleep(2)
-            
-            # 等待数据加载
-            await page.wait_for_function("() => window.__INITIAL_STATE__ !== undefined", timeout=30000)
-            
+
+            # 等待推荐数据真正到达（见 FEEDS_READY_JS）。
+            # 超时不抛错：真正空的推荐也应返回 0 条，而不是报错。
+            try:
+                await page.wait_for_function(FEEDS_READY_JS, timeout=60000)
+            except Exception:
+                logger.warning("首页推荐数据 60 秒内未出现，按现有内容提取")
+
             feeds = await self._extract_feeds(page)
             logger.info(f"获取到 {len(feeds)} 条首页推荐")
             
