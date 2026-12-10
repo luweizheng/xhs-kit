@@ -13,6 +13,17 @@ from xhs_kit.po.browser import BrowserManager
 from xhs_kit.po.models import Feed, FeedsListResponse, FilterOption
 
 
+# 等待搜索结果数据真正到达的页面条件（同 feeds.py：只等
+# __INITIAL_STATE__ 出现就读，会读到空数组而返回 0 条）。
+SEARCH_READY_JS = """() => {
+    const st = window.__INITIAL_STATE__;
+    if (!st || !st.search) return false;
+    const f = st.search.feeds;
+    const v = f && (f.value !== undefined ? f.value : f._value);
+    return Array.isArray(v) && v.length > 0;
+}"""
+
+
 class SearchAction:
     """搜索操作"""
     
@@ -35,11 +46,14 @@ class SearchAction:
             
             await page.goto(search_url)
             await page.wait_for_load_state("load")
-            await asyncio.sleep(2)
-            
-            # 等待页面数据加载
-            await page.wait_for_function("() => window.__INITIAL_STATE__ !== undefined", timeout=30000)
-            
+
+            # 等待搜索结果数据真正到达（见 SEARCH_READY_JS）。
+            # 超时不抛错：真正空的搜索结果也应返回 0 条，而不是报错。
+            try:
+                await page.wait_for_function(SEARCH_READY_JS, timeout=60000)
+            except Exception:
+                logger.warning("搜索结果数据 60 秒内未出现，按现有内容提取")
+
             # 如果有筛选条件，应用筛选
             if filters:
                 await self._apply_filters(page, filters)
